@@ -73,11 +73,12 @@ type Session struct {
 }
 
 type state struct {
-	Version  int       `json:"version"`
-	Users    []User    `json:"users"`
-	Sessions []Session `json:"sessions"`
-	Devices  []Device  `json:"devices"`
-	Groups   []Group   `json:"groups"`
+	Version  int          `json:"version"`
+	Users    []User       `json:"users"`
+	Sessions []Session    `json:"sessions"`
+	Devices  []Device     `json:"devices"`
+	Groups   []Group      `json:"groups"`
+	UniFi    *UniFiConfig `json:"unifi,omitempty"`
 }
 
 type Store struct {
@@ -150,6 +151,7 @@ func (s *Store) update(fn func(st *state) error) error {
 		Sessions: slices.Clone(s.st.Sessions),
 		Devices:  slices.Clone(s.st.Devices),
 		Groups:   slices.Clone(s.st.Groups),
+		UniFi:    s.st.UniFi,
 	}
 	if err := fn(&next); err != nil {
 		return err

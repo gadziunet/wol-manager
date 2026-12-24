@@ -243,6 +243,10 @@ dialog h2 { margin: 0 0 4px; font-size: 1.2rem; }
 }
 .badge.admin { color: var(--accent); border-color: var(--accent); }
 .checks { display: grid; gap: 2px; max-height: 220px; overflow: auto; }
+.cert { border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+.cert[hidden], .check[hidden] { display: none; }
+.cert p { margin: 0 0 8px; }
+.cert code { font-size: .85rem; overflow-wrap: anywhere; }
 .checks .none { color: var(--muted); font-size: .9rem; margin: 6px 0; }
 
 /* logs */

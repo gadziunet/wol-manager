@@ -20,6 +20,7 @@ Aplikacja, która wysyła tylko jeden z tych sposobów i tylko raz, w niektóryc
 
 - Budzenie po adresie MAC maksymalnie trzema metodami naraz: broadcast ogólny przez każdy interfejs sieciowy, broadcast kierowany, unicast.
 - Ponawianie co kilka sekund, aż komputer wstanie (ping i/lub porty TCP) albo minie limit czasu.
+- Opcjonalnie: budzenie przez **bramkę UniFi**, która wysyła pakiet w sieci samego komputera, także w innym VLAN-ie.
 - Postęp na żywo oraz zakładka **Logi** z każdą próbą, każdym celem pakietu i jego wynikiem.
 - **Grupy** urządzeń z jednym przyciskiem, który budzi całą grupę, każde urządzenie według własnych ustawień.
 - Wiele kont: administratorzy i zwykli użytkownicy, którzy mogą tylko budzić i widzieć przypisane im urządzenia i grupy.
@@ -76,6 +77,21 @@ Bez Dockera: `go build -o wol . && ./wol` (Go 1.24 lub nowsze).
 
 Bez hosta i sprawdzania aplikacja nie wie, czy komputer wstał. Wysyła wtedy trzy próby i zgłasza „wysłano”.
 
+## Budzenie przez UniFi (opcjonalne)
+
+UniFi Network 11.1.58 i nowsze potrafi samo budzić klientów podłączonych kablem. Aplikacja może o to poprosić konsolę, a magic packet wysyła wtedy bramka, w sieci tego komputera. Przydaje się to, gdy komputer jest w innym VLAN-ie niż ta aplikacja.
+
+1. W UniFi Network otwórz **Settings → Control Plane → Integrations** i utwórz klucz API. Klucz jest pokazywany tylko raz. Klucz z unifi.ui.com nie zadziała.
+2. W tej aplikacji otwórz **Ustawienia → UniFi → Połącz**, wpisz lokalny adres konsoli (np. `192.168.1.1`) i klucz.
+3. Konsole używają zwykle własnego certyfikatu. Aplikacja pokaże jego odcisk i poprosi o potwierdzenie, zanim wyśle klucz. Później akceptuje tylko ten certyfikat. Gdy konsola go zmieni, zapisz połączenie ponownie.
+4. Edytuj urządzenie i w sekcji **Zaawansowane** zaznacz **Bramka UniFi**. Pozostałe metody mogą zostać włączone.
+
+Warto wiedzieć:
+
+- Działa tylko z klientami podłączonymi kablem i z konsolą UniFi OS. Dawny, osobno instalowany serwer UniFi Network nie jest obsługiwany.
+- Budzenie nie jest częścią udokumentowanego API UniFi. Aplikacja używa tego samego żądania co przycisk w UniFi, więc aktualizacja UniFi może je zepsuć. Zakładka **Logi** pokaże wtedy błąd, a pozostałe metody będą działać dalej.
+- „OK” w logu oznacza, że konsola przyjęła prośbę, a nie że komputer wstał. To pokazuje sprawdzanie stanu.
+
 ## Użytkownicy, grupy i logi
 
 Pierwsze konto jest administratorem. Administrator zarządza wszystkim w zakładce **Ustawienia**:
@@ -113,7 +129,7 @@ Zakładka **Logi** pokazuje prośby o budzenie, każdą próbę z wysłanymi pak
 - Po 5 nieudanych logowaniach adres jest blokowany na 15 minut.
 - Żądania zmieniające dane muszą być JSON-em z tego samego originu. Ścisła polityka CSP zabrania skryptów inline.
 - Aplikacja nie uruchamia zewnętrznych poleceń i nie przechowuje żadnych danych dostępowych do budzonych komputerów.
-- `state.json` ma uprawnienia `0600` i zawiera hashe haseł, więc traktuj go (i jego kopie zapasowe) jak sekret.
+- `state.json` ma uprawnienia `0600` i zawiera hashe haseł oraz klucz API UniFi, jeśli go ustawisz (jawnym tekstem, bo trzeba go wysyłać), więc traktuj go (i jego kopie zapasowe) jak sekret.
 
 **Zapomniane hasło administratora:** zatrzymaj aplikację, ustaw w `state.json` `"users": []` i `"sessions": []`, uruchom ją ponownie i użyj nowego tokenu konfiguracji z logu. Wszystkie konta są usuwane, urządzenia i grupy zostają, a nowe konto jest administratorem.
 
@@ -165,7 +181,7 @@ go test -race ./...
 WOL_DATA=./data go run .
 ```
 
-Kod jest podzielony według odpowiedzialności: `wake.go` (metody, ponawianie), `probe.go` i `icmp*.go` (sprawdzanie stanu), `store.go` (plik JSON), `auth.go` (hasła, ograniczanie prób), `server.go` (API HTTP i nagłówki bezpieczeństwa), `web/` (strona wbudowana w plik wykonywalny).
+Kod jest podzielony według odpowiedzialności: `wake.go` (metody, ponawianie), `unifi.go` (konsola UniFi), `probe.go` i `icmp*.go` (sprawdzanie stanu), `store.go` (plik JSON), `auth.go` (hasła, ograniczanie prób), `server.go` (API HTTP i nagłówki bezpieczeństwa), `web/` (strona wbudowana w plik wykonywalny).
 
 ## Licencja
 

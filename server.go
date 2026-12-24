@@ -49,6 +49,7 @@ func newServer(cfg Config, st *Store, wakes *Manager, tracker *Tracker) *Server 
 		events:  newEventLog(),
 	}
 	wakes.SetEvents(s.events)
+	wakes.SetUniFi(func(ctx context.Context, mac net.HardwareAddr) Result { return wakeUniFi(ctx, st, mac) })
 	if !st.HasUsers() {
 		s.setupToken = newToken()[:22]
 	}
@@ -284,6 +285,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/users", s.admin(s.handleUserCreate))
 	mux.HandleFunc("PUT /api/users/{name}", s.admin(s.handleUserUpdate))
 	mux.HandleFunc("DELETE /api/users/{name}", s.admin(s.handleUserDelete))
+	mux.HandleFunc("GET /api/unifi", s.admin(s.handleUniFi))
+	mux.HandleFunc("PUT /api/unifi", s.admin(s.handleUniFiSave))
+	mux.HandleFunc("DELETE /api/unifi", s.admin(s.handleUniFiDelete))
 	mux.HandleFunc("GET /api/logs", s.auth(s.handleLogs))
 
 	sub, err := fs.Sub(webFS, "web")

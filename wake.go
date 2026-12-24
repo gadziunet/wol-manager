@@ -197,10 +197,14 @@ type Manager struct {
 	root    context.Context
 	wg      sync.WaitGroup
 	events  *EventLog
+	unifi   func(context.Context, net.HardwareAddr) Result
 }
 
 // SetEvents makes the manager write wake attempts and results to the log.
 func (m *Manager) SetEvents(l *EventLog) { m.events = l }
+
+// SetUniFi gives the manager the function that wakes through a UniFi console.
+func (m *Manager) SetUniFi(f func(context.Context, net.HardwareAddr) Result) { m.unifi = f }
 
 func newManager(root context.Context, ports []int, prober hostProber, tracker *Tracker) *Manager {
 	return &Manager{jobs: map[string]*job{}, ports: ports, prober: prober, tracker: tracker, root: root}
@@ -336,6 +340,9 @@ func (m *Manager) run(ctx context.Context, j *job, d Device, mac net.HardwareAdd
 			res := sendTargets(mac, targets)
 			if d.Methods.Unicast && hostIP == nil {
 				res = append(res, Result{Method: "unicast", Err: "no IP known"})
+			}
+			if d.Methods.UniFi && m.unifi != nil {
+				res = append(res, m.unifi(ctx, mac))
 			}
 			m.record(j, attempts, res)
 			m.events.Add(Event{Kind: "wake", Code: "attempt", DeviceID: d.ID, Device: d.Name, N: attempts, Results: res})

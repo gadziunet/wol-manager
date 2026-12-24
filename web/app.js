@@ -112,6 +112,26 @@
       e_last_admin: 'There must be at least one administrator.',
       e_cannot_delete_self: 'You cannot delete your own account.',
       e_limit_reached: 'Limit reached.',
+      m_unifi: 'UniFi gateway (set up in Settings)',
+      unifi_off: 'Not connected. Optional: lets a UniFi gateway wake wired computers, also in other VLANs.',
+      unifi_connect: 'Connect', unifi_site: 'site: {site}',
+      f_unifi_url: 'Console address', h_unifi_url: 'The local address of your UniFi console, e.g. 192.168.1.1. Requires UniFi Network 11.1.58 or newer.',
+      f_unifi_key: 'API key',
+      h_unifi_key_new: 'Create it in UniFi Network: Settings → Control Plane → Integrations. A key from unifi.ui.com will not work.',
+      h_unifi_key_keep: 'Leave empty to keep the current key.',
+      f_unifi_site: 'Site', h_unifi_site: 'Usually “default”.',
+      unifi_cert: 'This console uses a certificate that is not publicly trusted, which is normal for UniFi. Trust it only if this is your console. SHA-256 fingerprint:',
+      unifi_trust: 'Trust and connect',
+      unifi_saved: 'Connected to UniFi Network {v}. Now select the UniFi method in your devices.',
+      e_invalid_unifi_url: 'Invalid console address. Use an IP address or a host name, without a path.',
+      e_invalid_unifi_site: 'Invalid site name.',
+      e_invalid_unifi_key: 'Enter the API key.',
+      e_unifi_unknown_cert: 'Confirm the certificate to continue.',
+      e_unifi_bad_key: 'UniFi refused the API key.',
+      e_unifi_unreachable: 'Could not connect to UniFi Network.',
+      e_unifi_too_old: 'This UniFi Network version cannot wake devices. 11.1.58 or newer is required.',
+      ev_unifi_changed: '{user} changed the UniFi connection',
+      ev_unifi_removed: '{user} removed the UniFi connection',
     },
     pl: {
       add: 'Dodaj urządzenie', password: 'Hasło', logout: 'Wyloguj',
@@ -223,6 +243,26 @@
       e_last_admin: 'Musi zostać co najmniej jeden administrator.',
       e_cannot_delete_self: 'Nie możesz usunąć własnego konta.',
       e_limit_reached: 'Osiągnięto limit.',
+      m_unifi: 'Bramka UniFi (połączenie w Ustawieniach)',
+      unifi_off: 'Brak połączenia. Opcjonalnie: bramka UniFi może budzić komputery podłączone kablem, także w innych VLAN-ach.',
+      unifi_connect: 'Połącz', unifi_site: 'site: {site}',
+      f_unifi_url: 'Adres konsoli', h_unifi_url: 'Lokalny adres konsoli UniFi, np. 192.168.1.1. Wymaga UniFi Network 11.1.58 lub nowszego.',
+      f_unifi_key: 'Klucz API',
+      h_unifi_key_new: 'Utworzysz go w UniFi Network: Settings → Control Plane → Integrations. Klucz z unifi.ui.com nie zadziała.',
+      h_unifi_key_keep: 'Zostaw puste, aby nie zmieniać klucza.',
+      f_unifi_site: 'Site', h_unifi_site: 'Zwykle „default”.',
+      unifi_cert: 'Certyfikat tej konsoli nie jest publicznie zaufany, co w UniFi jest normalne. Zaufaj mu tylko wtedy, gdy to Twoja konsola. Odcisk SHA-256:',
+      unifi_trust: 'Zaufaj i połącz',
+      unifi_saved: 'Połączono z UniFi Network {v}. Teraz zaznacz metodę UniFi w swoich urządzeniach.',
+      e_invalid_unifi_url: 'Błędny adres konsoli. Podaj adres IP lub nazwę hosta, bez ścieżki.',
+      e_invalid_unifi_site: 'Błędna nazwa site.',
+      e_invalid_unifi_key: 'Podaj klucz API.',
+      e_unifi_unknown_cert: 'Potwierdź certyfikat, aby kontynuować.',
+      e_unifi_bad_key: 'UniFi odrzuciło klucz API.',
+      e_unifi_unreachable: 'Nie udało się połączyć z UniFi Network.',
+      e_unifi_too_old: 'Ta wersja UniFi Network nie potrafi budzić urządzeń. Potrzebna jest 11.1.58 lub nowsza.',
+      ev_unifi_changed: '{user} zmienił połączenie z UniFi',
+      ev_unifi_removed: '{user} usunął połączenie z UniFi',
     },
   };
 
@@ -266,8 +306,9 @@
   }
 
   class ApiError extends Error {
-    constructor(status, code, field) {
+    constructor(status, code, field, data) {
       super(code);
+      this.data = data || {};
       this.status = status;
       this.code = code;
       this.field = field;
@@ -284,7 +325,7 @@
     try { res = await fetch('/api' + path, init); } catch { throw new ApiError(0, 'network'); }
     let data = null;
     try { data = await res.json(); } catch { /* empty body */ }
-    if (!res.ok) throw new ApiError(res.status, (data && data.error) || 'error', data && data.field);
+    if (!res.ok) throw new ApiError(res.status, (data && data.error) || 'error', data && data.field, data);
     return data;
   }
 
@@ -587,9 +628,9 @@
 
   async function renderSettings() {
     const g = gen;
-    let users; let groups; let devices;
+    let users; let groups; let devices; let unifi;
     try {
-      [users, groups, devices] = await Promise.all([api('GET', '/users'), api('GET', '/groups'), api('GET', '/devices')]);
+      [users, groups, devices, unifi] = await Promise.all([api('GET', '/users'), api('GET', '/groups'), api('GET', '/devices'), api('GET', '/unifi')]);
     } catch (e) {
       if (e.status === 401) { boot(); return; }
       notify(errText(e));
@@ -623,8 +664,79 @@
           h('button', { type: 'button', class: 'btn primary', onclick: () => openGroup(null) }, t('add_group'))),
         groupRows.length
           ? h('div', { class: 'rows' }, groupRows)
-          : h('p', { class: 'empty' }, t('no_groups')))));
+          : h('p', { class: 'empty' }, t('no_groups'))),
+      h('section', {},
+        h('div', { class: 'section-head' }, h('h2', {}, 'UniFi')),
+        h('div', { class: 'rows' }, h('div', { class: 'item' },
+          h('div', { class: 'grow' },
+            unifi.configured ? h('div', { class: 'name' }, unifi.url.replace('https://', '')) : null,
+            h('div', { class: 'sub' }, unifi.configured ? t('unifi_site', { site: unifi.site }) : t('unifi_off'))),
+          h('button', { type: 'button', class: 'btn', onclick: () => openUnifi(unifi) }, t(unifi.configured ? 'edit' : 'unifi_connect')))))));
   }
+
+  const unifiDialog = $('#unifiDialog');
+  const unifiForm = $('#unifiForm');
+  let unifiPin = '';
+
+  function resetUnifiCert() {
+    $('#unifiCert').hidden = true;
+    $('#btnUnifiSave').textContent = t('save');
+  }
+
+  function openUnifi(u) {
+    const f = unifiForm.elements;
+    f.url.value = u.url.replace('https://', '');
+    f.apiKey.value = '';
+    f.apiKey.required = !u.configured;
+    f.site.value = u.site || 'default';
+    unifiPin = u.fingerprint;
+    $('#unifiKeyHint').textContent = t(u.configured ? 'h_unifi_key_keep' : 'h_unifi_key_new');
+    $('#btnUnifiDelete').hidden = !u.configured;
+    resetUnifiDelete();
+    resetUnifiCert();
+    $('#unifiError').textContent = '';
+    unifiDialog.showModal();
+  }
+
+  $('#btnUnifiCancel').addEventListener('click', () => unifiDialog.close());
+  unifiForm.elements.url.addEventListener('input', () => { unifiPin = ''; resetUnifiCert(); });
+  const resetUnifiDelete = armDelete($('#btnUnifiDelete'), async () => {
+    try {
+      await api('DELETE', '/unifi');
+      unifiDialog.close();
+      renderSettings();
+    } catch (e) {
+      $('#unifiError').textContent = errText(e);
+    }
+  });
+
+  unifiForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const f = unifiForm.elements;
+    const err = $('#unifiError');
+    const btn = $('#btnUnifiSave');
+    err.textContent = '';
+    btn.disabled = true;
+    try {
+      const r = await api('PUT', '/unifi', { url: f.url.value, site: f.site.value, apiKey: f.apiKey.value, fingerprint: unifiPin });
+      unifiDialog.close();
+      f.apiKey.value = '';
+      notify(t('unifi_saved', { v: r.version }), true);
+      renderSettings();
+    } catch (e) {
+      if (e.code === 'unifi_unknown_cert') {
+        // The next submit confirms the fingerprint that is now on the screen.
+        unifiPin = e.data.fingerprint;
+        $('#unifiFingerprint').textContent = unifiPin.toUpperCase().match(/../g).join(':');
+        $('#unifiCert').hidden = false;
+        btn.textContent = t('unifi_trust');
+      } else {
+        err.textContent = errText(e) + (e.data.detail ? ' (' + e.data.detail + ')' : '');
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
 
   const userDialog = $('#userDialog');
   const userForm = $('#userForm');
@@ -814,10 +926,18 @@
     sel.value = list.some((g) => g.id === selected) ? selected : '';
   }
 
+  // The UniFi method is offered once a console is connected.
+  async function fillUnifi(selected) {
+    let on = false;
+    try { on = (await api('GET', '/unifi')).configured; } catch { /* optional */ }
+    $('#unifiMethod').hidden = !on && !selected;
+    deviceForm.elements.m_unifi.checked = selected;
+  }
+
   async function openDevice(d) {
     editing = d || null;
     const f = deviceForm.elements;
-    await Promise.all([fillInterfaces(d ? d.interface : ''), fillGroups(d ? d.group : '')]);
+    await Promise.all([fillUnifi(!!(d && d.methods.unifi)), fillInterfaces(d ? d.interface : ''), fillGroups(d ? d.group : '')]);
     $('#deviceTitle').textContent = d ? t('edit_device') : t('add_device');
     f.name.value = d ? d.name : '';
     f.mac.value = d ? d.mac : '';
@@ -852,7 +972,7 @@
       netmask: f.netmask.value,
       interface: f.interface.value,
       group: f.group.value,
-      methods: { global: f.m_global.checked, directed: f.m_directed.checked, unicast: f.m_unicast.checked },
+      methods: { global: f.m_global.checked, directed: f.m_directed.checked, unicast: f.m_unicast.checked, unifi: f.m_unifi.checked },
       checkPorts: f.checkPorts.value.split(/[\s,;]+/).filter(Boolean).map(Number),
       icmp: f.icmp.checked,
       timeoutSec: Number(f.timeoutSec.value),

@@ -20,6 +20,7 @@ type Methods struct {
 	Global   bool `json:"global"`
 	Directed bool `json:"directed"`
 	Unicast  bool `json:"unicast"`
+	UniFi    bool `json:"unifi"`
 }
 
 type Device struct {
@@ -123,7 +124,7 @@ func (in deviceInput) device() (Device, error) {
 	if in.Methods != nil {
 		d.Methods = *in.Methods
 	}
-	if !d.Methods.Global && !d.Methods.Directed && !d.Methods.Unicast {
+	if !d.Methods.Global && !d.Methods.Directed && !d.Methods.Unicast && !d.Methods.UniFi {
 		return d, bad("no_method", "methods")
 	}
 

@@ -65,6 +65,7 @@
           <label class="check"><input type="checkbox" name="m_global"> <span data-i18n="m_global"></span></label>
           <label class="check"><input type="checkbox" name="m_directed"> <span data-i18n="m_directed"></span></label>
           <label class="check"><input type="checkbox" name="m_unicast"> <span data-i18n="m_unicast"></span></label>
+          <label class="check" id="unifiMethod" hidden><input type="checkbox" name="m_unifi"> <span data-i18n="m_unifi"></span></label>
         </fieldset>
         <label class="check"><input type="checkbox" name="icmp"> <span data-i18n="f_icmp"></span></label>
         <label><span data-i18n="f_ports"></span>
@@ -141,6 +142,35 @@
         <span class="spacer"></span>
         <button type="button" class="btn" id="btnGroupCancel" data-i18n="cancel"></button>
         <button type="submit" class="btn primary" data-i18n="save"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="unifiDialog">
+    <form id="unifiForm" method="dialog" autocomplete="off">
+      <h2>UniFi</h2>
+      <label><span data-i18n="f_unifi_url"></span>
+        <input name="url" required maxlength="260" placeholder="192.168.1.1" autocapitalize="off" spellcheck="false">
+        <small data-i18n="h_unifi_url"></small>
+      </label>
+      <label><span data-i18n="f_unifi_key"></span>
+        <input name="apiKey" type="password" maxlength="256" autocomplete="off">
+        <small id="unifiKeyHint"></small>
+      </label>
+      <label><span data-i18n="f_unifi_site"></span>
+        <input name="site" maxlength="64" placeholder="default" autocapitalize="off" spellcheck="false">
+        <small data-i18n="h_unifi_site"></small>
+      </label>
+      <div id="unifiCert" class="cert" role="alert" hidden>
+        <p data-i18n="unifi_cert"></p>
+        <code id="unifiFingerprint"></code>
+      </div>
+      <p class="err" id="unifiError" role="alert"></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn danger" id="btnUnifiDelete" hidden data-i18n="delete"></button>
+        <span class="spacer"></span>
+        <button type="button" class="btn" id="btnUnifiCancel" data-i18n="cancel"></button>
+        <button type="submit" class="btn primary" id="btnUnifiSave"></button>
       </div>
     </form>
   </dialog>

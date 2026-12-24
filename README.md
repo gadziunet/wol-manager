@@ -20,6 +20,7 @@ An app that sends only one of these, once, fails silently in some setups, and th
 
 - Wake by MAC address with up to three methods at once: limited broadcast on every network interface, directed broadcast, unicast.
 - Retries every few seconds until the computer is online (ping and/or TCP ports) or the timeout is reached.
+- Optional: waking through a **UniFi gateway**, which sends the packet inside the computer's own network, also in another VLAN.
 - Live progress, and a **Logs** tab with every attempt, every packet target and its result.
 - Device **groups** with one button that wakes the whole group, each device with its own settings.
 - Several accounts: administrators and regular users who can only wake and see the devices and groups assigned to them.
@@ -76,6 +77,21 @@ Without Docker: `go build -o wol . && ./wol` (Go 1.24 or newer).
 
 Without a host and a check the app cannot tell whether the computer woke up. It then sends three attempts and reports "sent".
 
+## Waking through UniFi (optional)
+
+UniFi Network 11.1.58 and newer can wake wired clients by itself. The app can ask the console to do it, and the gateway then sends the magic packet inside that computer's network. This helps when the computer is in a different VLAN than the app.
+
+1. In UniFi Network open **Settings → Control Plane → Integrations** and create an API key. It is shown only once. A key from unifi.ui.com will not work.
+2. In this app open **Settings → UniFi → Connect**, enter the local address of the console (e.g. `192.168.1.1`) and the key.
+3. Consoles usually have their own certificate. The app shows its fingerprint and asks you to confirm it before the key is sent. Later it accepts only that certificate. If the console changes it, save the connection again.
+4. Edit a device and select **UniFi gateway** under **Advanced**. The other methods can stay on.
+
+Good to know:
+
+- It works only with wired clients and with a UniFi OS console. The older, separately installed UniFi Network server is not supported.
+- Waking is not part of the documented UniFi API. The app uses the same request as the button in UniFi, so a UniFi update can break it. The **Logs** tab then shows the error and the other methods keep working.
+- "OK" in the log means that the console accepted the request, not that the computer is up. The online check tells you that.
+
 ## Users, groups and logs
 
 The first account is an administrator. Administrators manage everything in the **Settings** tab:
@@ -113,7 +129,7 @@ The **Logs** tab lists wake requests, every attempt with the packets that were s
 - After 5 failed logins an address is blocked for 15 minutes.
 - Requests that change anything must be JSON from the same origin. A strict Content Security Policy forbids inline scripts.
 - The app never runs external commands and stores no credentials of the computers it wakes.
-- `state.json` has mode `0600` and holds password hashes, so treat it (and its backups) as a secret.
+- `state.json` has mode `0600` and holds password hashes, and the UniFi API key if you set one (in plain text, because it has to be sent), so treat it (and its backups) as a secret.
 
 **Lost administrator password:** stop the app, set `"users": []` and `"sessions": []` in `state.json`, start it again and use the new setup token from the log. All accounts are removed, devices and groups are kept, and the new account is an administrator.
 
@@ -165,7 +181,7 @@ go test -race ./...
 WOL_DATA=./data go run .
 ```
 
-The code is split by responsibility: `wake.go` (methods, retries), `probe.go` and `icmp*.go` (online check), `store.go` (JSON file), `auth.go` (passwords, rate limiting), `server.go` (HTTP API and security headers), `web/` (the page, embedded into the binary).
+The code is split by responsibility: `wake.go` (methods, retries), `unifi.go` (UniFi console), `probe.go` and `icmp*.go` (online check), `store.go` (JSON file), `auth.go` (passwords, rate limiting), `server.go` (HTTP API and security headers), `web/` (the page, embedded into the binary).
 
 ## License
 
