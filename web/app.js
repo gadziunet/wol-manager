@@ -476,12 +476,18 @@
   }
 
   function ensureCard(d) {
-    const sig = JSON.stringify(d);
+    // Counters change on every refresh. They only update the text, so that the
+    // buttons stay in place while someone is using them.
+    const { ageSec, ...status } = d.status;
+    const sig = lang + JSON.stringify({ ...d, status, wake: d.wake.state });
     const c = cards.get(d.id);
     if (!c || c.sig !== sig) {
       const el = buildCard(d);
       if (c && c.el.isConnected) c.el.replaceWith(el);
       cards.set(d.id, { sig, el });
+    } else {
+      const text = $('.state', c.el);
+      if (text.textContent !== wakeText(d.wake)) text.textContent = wakeText(d.wake);
     }
     return cards.get(d.id).el;
   }

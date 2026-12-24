@@ -13,6 +13,8 @@ services:
       - CHOWN
       - SETUID
       - SETGID
+      # Ping for the online check. Without it only TCP ports are checked.
+      - NET_RAW
     security_opt:
       - no-new-privileges:true
     environment:

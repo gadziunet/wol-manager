@@ -67,7 +67,7 @@ FIRST RUN: no account exists yet. Open the web page and enter this setup token: 
 
 Open `http://192.168.1.10:8080` (the address of the machine running the container), enter the token and choose a username and a password of at least 10 characters. There is no default password. The token is kept in memory only and is gone once the account exists.
 
-Without Docker: `go build -o wol . && ./wol` (Go 1.24 or newer).
+Without Docker: `go build -o wol . && ./wol` (Go 1.27 or newer).
 
 ## Adding a device
 
@@ -126,7 +126,7 @@ The **Logs** tab lists wake requests, every attempt with the packets that were s
   ```
 - The container starts as root for a moment only to hand `/data` to an unprivileged user (`65532`), then switches to that user before opening any port. It keeps no privileges and cannot regain root. For this the container needs the `CHOWN`, `SETUID` and `SETGID` capabilities (already set in the Compose file above). `NET_RAW` is the only one kept afterwards: it lets the online check send ping without any kernel setting. Remove it if you prefer, and the check will use TCP ports only.
 - Passwords are stored as PBKDF2-HMAC-SHA256 (600,000 iterations) with a random salt. Session tokens are random, stored only as hashes and expire after 30 days. The cookie is `HttpOnly` and `SameSite=Strict`.
-- After 5 failed logins an address is blocked for 15 minutes.
+- After 5 failed logins to one account, or 20 in total, an address is blocked for 15 minutes.
 - Requests that change anything must be JSON from the same origin. A strict Content Security Policy forbids inline scripts.
 - The app never runs external commands and stores no credentials of the computers it wakes.
 - `state.json` has mode `0600` and holds password hashes, and the UniFi API key if you set one (in plain text, because it has to be sent), so treat it (and its backups) as a secret.

@@ -90,20 +90,16 @@ func newLimiter(max int, window, block time.Duration) *limiter {
 	return &limiter{max: max, window: window, block: block, maxEntries: 10000, m: map[string]*attempt{}}
 }
 
-func (l *limiter) allowed(key string, now time.Time) (bool, time.Duration) {
+// take counts an attempt before the password is checked, so that attempts sent
+// at the same time cannot get past the limit. A successful attempt is given
+// back with refund or reset.
+func (l *limiter) take(key string, now time.Time) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a := l.m[key]
 	if a != nil && now.Before(a.until) {
 		return false, a.until.Sub(now)
 	}
-	return true, 0
-}
-
-func (l *limiter) fail(key string, now time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	a := l.m[key]
 	if a == nil || now.Sub(a.first) > l.window {
 		if a == nil && len(l.m) >= l.maxEntries {
 			l.purgeLocked(now)
@@ -117,6 +113,24 @@ func (l *limiter) fail(key string, now time.Time) {
 	a.fails++
 	if a.fails >= l.max {
 		a.until = now.Add(l.block)
+	}
+	return true, 0
+}
+
+// refund takes back one attempt.
+func (l *limiter) refund(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a := l.m[key]
+	if a == nil {
+		return
+	}
+	a.fails--
+	if a.fails < l.max {
+		a.until = time.Time{}
+	}
+	if a.fails <= 0 {
+		delete(l.m, key)
 	}
 }
 

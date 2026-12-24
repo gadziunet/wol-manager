@@ -155,10 +155,10 @@ func (m *Monitor) cycle(ctx context.Context) {
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
 	for _, d := range devs {
-		keep[d.ID] = true
 		if d.Host == "" || (!d.ICMP && len(d.CheckPorts) == 0) {
-			continue
+			continue // no check: the last known status is dropped below
 		}
+		keep[d.ID] = true
 		sem <- struct{}{}
 		wg.Add(1)
 		go func() {

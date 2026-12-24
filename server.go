@@ -30,7 +30,8 @@ type Server struct {
 	store   *Store
 	wakes   *Manager
 	tracker *Tracker
-	lim     *limiter
+	lim     *limiter // per address and account
+	limIP   *limiter // per address, all accounts together
 	events  *EventLog
 
 	mu         sync.Mutex
@@ -46,6 +47,7 @@ func newServer(cfg Config, st *Store, wakes *Manager, tracker *Tracker) *Server 
 		wakes:   wakes,
 		tracker: tracker,
 		lim:     newLimiter(5, 15*time.Minute, 15*time.Minute),
+		limIP:   newLimiter(20, 15*time.Minute, 15*time.Minute),
 		events:  newEventLog(),
 	}
 	wakes.SetEvents(s.events)
@@ -74,6 +76,7 @@ func (s *Server) janitor(ctx context.Context) {
 				log.Printf("purging sessions: %v", err)
 			}
 			s.lim.purge(now)
+			s.limIP.purge(now)
 		}
 	}
 }
@@ -324,13 +327,40 @@ type credentials struct {
 	Password string `json:"password"`
 }
 
-func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
-	ip := s.clientIP(r)
-	if ok, wait := s.lim.allowed(ip, time.Now()); !ok {
+// startAttempt counts a password or token attempt. It answers the request
+// itself when there were too many. passed must be called after a correct one.
+func (s *Server) startAttempt(w http.ResponseWriter, ip, account string) (passed func(), ok bool) {
+	now := time.Now()
+	key := ip + "|" + account
+	ok, wait := s.limIP.take(ip, now)
+	if ok {
+		if ok, wait = s.lim.take(key, now); !ok {
+			s.limIP.refund(ip)
+		}
+	}
+	if !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		fail(w, http.StatusTooManyRequests, "rate_limited")
-		return
+		return nil, false
 	}
+	return func() {
+		s.lim.reset(key)
+		s.limIP.refund(ip)
+	}, true
+}
+
+// accountName returns the name as it is stored, or "?" when no account can
+// have it. Anything else must not reach the log or the limiter.
+func accountName(s string) string {
+	name := strings.ToLower(strings.TrimSpace(s))
+	if !userRe.MatchString(name) {
+		return "?"
+	}
+	return name
+}
+
+func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
+	ip := s.clientIP(r)
 	var in credentials
 	if !decodeJSON(w, r, &in) {
 		return
@@ -340,12 +370,16 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "setup_done")
 		return
 	}
+	passed, ok := s.startAttempt(w, ip, "(setup)")
+	if !ok {
+		return
+	}
 	if !tokensEqual(strings.TrimSpace(in.Token), expected) {
-		s.lim.fail(ip, time.Now())
 		log.Printf("setup: wrong setup token from %s", ip)
 		fail(w, http.StatusForbidden, "bad_setup_token")
 		return
 	}
+	passed()
 	name := strings.ToLower(strings.TrimSpace(in.Username))
 	if !userRe.MatchString(name) {
 		fail(w, http.StatusBadRequest, "invalid_username")
@@ -372,7 +406,6 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.setupToken = ""
 	s.mu.Unlock()
-	s.lim.reset(ip)
 	if err := s.startSession(w, name); err != nil {
 		log.Printf("setup: session: %v", err)
 		fail(w, http.StatusInternalServerError, "internal")
@@ -384,16 +417,15 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ip := s.clientIP(r)
-	if ok, wait := s.lim.allowed(ip, time.Now()); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		fail(w, http.StatusTooManyRequests, "rate_limited")
-		return
-	}
 	var in credentials
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	name := strings.ToLower(strings.TrimSpace(in.Username))
+	name := accountName(in.Username)
+	passed, ok := s.startAttempt(w, ip, name)
+	if !ok {
+		return
+	}
 	user, found := s.store.User(name)
 	stored := user.Hash
 	if !found || len(in.Password) > maxPassword {
@@ -403,13 +435,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	valid := verifyPassword(stored, in.Password) && found
 	if !valid {
-		s.lim.fail(ip, time.Now())
 		log.Printf("login: failed attempt from %s", ip)
 		s.events.Add(Event{Kind: "auth", Code: "login_failed", User: name, IP: ip})
 		fail(w, http.StatusUnauthorized, "bad_credentials")
 		return
 	}
-	s.lim.reset(ip)
+	passed()
 	if err := s.startSession(w, user.Name); err != nil {
 		log.Printf("login: session: %v", err)
 		fail(w, http.StatusInternalServerError, "internal")
@@ -427,11 +458,6 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, a authInfo
 
 func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, a authInfo) {
 	ip := s.clientIP(r)
-	if ok, wait := s.lim.allowed(ip, time.Now()); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		fail(w, http.StatusTooManyRequests, "rate_limited")
-		return
-	}
 	var in struct {
 		Current string `json:"current"`
 		New     string `json:"new"`
@@ -439,12 +465,16 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, a authIn
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	passed, ok := s.startAttempt(w, ip, a.User)
+	if !ok {
+		return
+	}
 	user, ok := s.store.User(a.User)
 	if !ok || !verifyPassword(user.Hash, in.Current) {
-		s.lim.fail(ip, time.Now())
 		fail(w, http.StatusForbidden, "bad_credentials")
 		return
 	}
+	passed()
 	if len(in.New) < minPassword || len(in.New) > maxPassword {
 		fail(w, http.StatusBadRequest, "invalid_password")
 		return
@@ -458,7 +488,6 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request, a authIn
 		fail(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	s.lim.reset(ip)
 	s.events.Add(Event{Kind: "auth", Code: "password_changed", User: a.User, IP: ip})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

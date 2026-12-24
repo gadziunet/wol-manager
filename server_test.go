@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -307,5 +311,102 @@ func TestSessionCookieFlags(t *testing.T) {
 	}
 	if !found {
 		t.Error("no session cookie set")
+	}
+}
+
+func TestLoginLimitHoldsForParallelAttempts(t *testing.T) {
+	a := newTestApp(t, []int{9})
+	a.setup()
+	var checked atomic.Int32
+	var wg sync.WaitGroup
+	for i := 0; i < 40; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res, err := http.Post(a.ts.URL+"/api/login", "application/json", strings.NewReader(`{"username":"admin","password":"wrong-password"}`))
+			if err != nil {
+				return
+			}
+			res.Body.Close()
+			if res.StatusCode == http.StatusUnauthorized {
+				checked.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if n := checked.Load(); n != 5 {
+		t.Errorf("%d passwords checked, want 5", n)
+	}
+}
+
+func TestOwnLoginDoesNotResetLimitOfOtherAccount(t *testing.T) {
+	a := rolesApp(t)
+	a.mustDo("POST", "/api/users", map[string]any{"username": "ania", "password": "password-ania-1", "role": "user"}, 201)
+	x := a.second()
+	guesses := 0
+	for round := 0; round < 5; round++ {
+		for i := 0; i < 4; i++ {
+			if code, _, _ := x.do("POST", "/api/login", map[string]any{"username": "admin", "password": "wrong-password"}, nil); code == 401 {
+				guesses++
+			}
+		}
+		x.login("ania", "password-ania-1")
+	}
+	if guesses != 5 {
+		t.Errorf("%d guesses, want 5", guesses)
+	}
+}
+
+func TestLoginLimitAcrossAccounts(t *testing.T) {
+	a := newTestApp(t, []int{9})
+	a.setup()
+	checked := 0
+	for i := 0; i < 30; i++ {
+		if code, _, _ := a.do("POST", "/api/login", map[string]any{"username": fmt.Sprintf("user%d", i), "password": "wrong-password"}, nil); code == 401 {
+			checked++
+		}
+	}
+	if checked != 20 {
+		t.Errorf("%d passwords checked, want 20", checked)
+	}
+}
+
+func TestInvalidLoginNameIsNotLogged(t *testing.T) {
+	a := newTestApp(t, []int{9})
+	a.setup()
+	a.do("POST", "/api/login", map[string]any{"username": strings.Repeat("a", 60000), "password": "x"}, nil)
+	for _, e := range a.srv.events.Snapshot(func(Event) bool { return true }) {
+		if e.Code == "login_failed" && e.User != "?" {
+			t.Errorf("logged name has %d characters", len(e.User))
+		}
+	}
+}
+
+func TestStatusIsDroppedWithoutCheck(t *testing.T) {
+	st, err := openStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := st.AddDevice(Device{Name: "pc", MAC: "aa:bb:cc:dd:ee:01"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := newTracker()
+	tr.Set(d.ID, true)
+	(&Monitor{store: st, prober: &Prober{store: st}, tracker: tr}).cycle(context.Background())
+	if v := tr.View(d.ID, time.Now()); v.Known {
+		t.Errorf("old status kept: %+v", v)
+	}
+}
+
+func TestLastIPIsSavedOnlyWhenItChanges(t *testing.T) {
+	st, _ := openStore(t.TempDir())
+	d, _ := st.AddDevice(Device{Name: "pc", MAC: "aa:bb:cc:dd:ee:01"})
+	_ = st.SetLastIP(d.ID, "192.168.1.5")
+	before, _ := os.Stat(st.path)
+	_ = st.SetLastIP(d.ID, "192.168.1.5")
+	after, _ := os.Stat(st.path)
+	if !os.SameFile(before, after) {
+		t.Error("file rewritten without a change")
 	}
 }

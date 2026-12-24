@@ -295,12 +295,12 @@ func (s *Store) DeleteDevice(id string) error {
 }
 
 func (s *Store) SetLastIP(id, ip string) error {
+	if d, ok := s.Device(id); ok && d.LastIP == ip {
+		return nil
+	}
 	return s.update(func(st *state) error {
 		for i := range st.Devices {
 			if st.Devices[i].ID == id {
-				if st.Devices[i].LastIP == ip {
-					return nil
-				}
 				st.Devices[i].LastIP = ip
 				return nil
 			}

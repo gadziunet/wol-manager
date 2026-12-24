@@ -67,7 +67,7 @@ FIRST RUN: no account exists yet. Open the web page and enter this setup token: 
 
 Otwórz `http://192.168.1.10:8080` (adres maszyny z kontenerem), wpisz token i wybierz nazwę użytkownika oraz hasło co najmniej 10-znakowe. Domyślnego hasła nie ma. Token jest tylko w pamięci i znika po utworzeniu konta.
 
-Bez Dockera: `go build -o wol . && ./wol` (Go 1.24 lub nowsze).
+Bez Dockera: `go build -o wol . && ./wol` (Go 1.27 lub nowsze).
 
 ## Dodawanie urządzenia
 
@@ -126,7 +126,7 @@ Zakładka **Logi** pokazuje prośby o budzenie, każdą próbę z wysłanymi pak
   ```
 - Kontener na chwilę startuje jako root tylko po to, żeby przekazać `/data` nieuprzywilejowanemu użytkownikowi (`65532`), po czym przełącza się na niego, zanim otworzy jakikolwiek port. Nie zachowuje żadnych uprawnień i nie może odzyskać roota. Do tego kontener potrzebuje uprawnień `CHOWN`, `SETUID` i `SETGID` (ustawionych już w pliku Compose powyżej). Po starcie zostaje tylko `NET_RAW`: dzięki niemu sprawdzanie stanu może wysyłać ping bez żadnych ustawień jądra. Możesz je usunąć, a sprawdzanie użyje wtedy tylko portów TCP.
 - Hasła są zapisane jako PBKDF2-HMAC-SHA256 (600 000 iteracji) z losową solą. Tokeny sesji są losowe, przechowywane tylko jako hashe i wygasają po 30 dniach. Ciasteczko ma `HttpOnly` i `SameSite=Strict`.
-- Po 5 nieudanych logowaniach adres jest blokowany na 15 minut.
+- Po 5 nieudanych logowaniach na jedno konto albo 20 łącznie adres jest blokowany na 15 minut.
 - Żądania zmieniające dane muszą być JSON-em z tego samego originu. Ścisła polityka CSP zabrania skryptów inline.
 - Aplikacja nie uruchamia zewnętrznych poleceń i nie przechowuje żadnych danych dostępowych do budzonych komputerów.
 - `state.json` ma uprawnienia `0600` i zawiera hashe haseł oraz klucz API UniFi, jeśli go ustawisz (jawnym tekstem, bo trzeba go wysyłać), więc traktuj go (i jego kopie zapasowe) jak sekret.

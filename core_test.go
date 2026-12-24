@@ -38,24 +38,26 @@ func TestPasswordHash(t *testing.T) {
 func TestLimiter(t *testing.T) {
 	l := newLimiter(3, time.Minute, time.Minute)
 	now := time.Now()
-	for i := 0; i < 2; i++ {
-		l.fail("a", now)
-		if ok, _ := l.allowed("a", now); !ok {
-			t.Fatalf("blocked after %d failures", i+1)
+	for i := 0; i < 3; i++ {
+		if ok, _ := l.take("a", now); !ok {
+			t.Fatalf("attempt %d blocked", i+1)
 		}
 	}
-	l.fail("a", now)
-	if ok, _ := l.allowed("a", now); ok {
-		t.Error("not blocked after 3 failures")
+	if ok, wait := l.take("a", now); ok || wait <= 0 {
+		t.Error("not blocked after 3 attempts")
 	}
-	if ok, _ := l.allowed("b", now); !ok {
+	if ok, _ := l.take("b", now); !ok {
 		t.Error("other key blocked")
 	}
-	if ok, _ := l.allowed("a", now.Add(2*time.Minute)); !ok {
+	l.refund("a")
+	if ok, _ := l.take("a", now); !ok {
+		t.Error("blocked after a refund")
+	}
+	if ok, _ := l.take("a", now.Add(2*time.Minute)); !ok {
 		t.Error("still blocked after the block time")
 	}
 	l.reset("a")
-	if ok, _ := l.allowed("a", now); !ok {
+	if ok, _ := l.take("a", now); !ok {
 		t.Error("blocked after reset")
 	}
 }
@@ -65,7 +67,7 @@ func TestLimiterBounded(t *testing.T) {
 	l.maxEntries = 50
 	now := time.Now()
 	for i := 0; i < 500; i++ {
-		l.fail(string(rune('A'+i%26))+time.Duration(i).String(), now.Add(time.Duration(i)*time.Millisecond))
+		l.take(string(rune('A'+i%26))+time.Duration(i).String(), now.Add(time.Duration(i)*time.Millisecond))
 	}
 	if len(l.m) > 50 {
 		t.Errorf("limiter map grew to %d entries", len(l.m))
